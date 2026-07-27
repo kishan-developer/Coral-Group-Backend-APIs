@@ -7,7 +7,8 @@ const {
     deleteQuery,
     bulkUpdateQueries,
     assignLead,
-    getQueryStats
+    getQueryStats,
+    exportQueries
 } = require("../controller/query.controller");
 const { protect, authorize } = require("../middleware/auth.middleware");
 
@@ -23,6 +24,10 @@ router.use(protect);
 // @route   GET /api/v1/queries/stats
 // @access  Private (Admin/Manager/Superadmin)
 router.get("/stats", authorize("admin", "manager", "super_admin"), getQueryStats);
+
+// @route   GET /api/v1/queries/export
+// @access  Private (Admin/Manager/Superadmin)
+router.get("/export", authorize("admin", "manager", "super_admin"), exportQueries);
 
 // @route   POST /api/v1/queries/bulk-update
 // @access  Private (Admin/Manager/Superadmin)

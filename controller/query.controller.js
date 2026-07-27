@@ -2,6 +2,8 @@ const asyncHandler = require("express-async-handler");
 const nodemailer = require("nodemailer");
 const Query = require("../model/Query.model");
 const ActivityLog = require("../model/ActivityLog.model");
+const Notification = require("../model/Notification.model");
+const User = require("../model/User.model");
 
 const SITE_URL = process.env.SITE_URL || "http://localhost:3000";
 const LOGO_URL = `${SITE_URL}/Coral_Logo_White.png`;
@@ -33,6 +35,23 @@ const logActivity = async (userId, userName, action, entity, entityId, descripti
     }
 };
 
+// Helper function to create notification
+const createNotification = async (userId, title, message, type, link, entityId, entityType) => {
+    try {
+        await Notification.create({
+            userId,
+            title,
+            message,
+            type: type || 'info',
+            link,
+            entityId,
+            entityType
+        });
+    } catch (error) {
+        console.error("Error creating notification:", error);
+    }
+};
+
 // @desc    Submit new inquiry
 // @route   POST /api/v1/queries
 // @access  Public
@@ -54,6 +73,25 @@ const submitQuery = asyncHandler(async (req, res) => {
         message: "Inquiry submitted successfully. Our team will contact you soon.",
         data: query
     });
+
+    // Create notification for admins and managers
+    try {
+        const adminsAndManagers = await User.find({ role: { $in: ['admin', 'manager', 'super_admin'] } });
+        const notificationPromises = adminsAndManagers.map(user => {
+            return createNotification(
+                user._id,
+                'New Query Received',
+                `${clientName} has submitted a new inquiry regarding ${propertyInterest || 'general inquiry'}`,
+                'query',
+                `/admin/queries`,
+                query._id,
+                'Query'
+            );
+        });
+        await Promise.all(notificationPromises);
+    } catch (error) {
+        console.error("Error creating notifications:", error);
+    }
 
     if (!process.env.SMTP_USER || !process.env.SMTP_PASSWORD || !email) return;
 
@@ -181,6 +219,7 @@ const getQueries = asyncHandler(async (req, res) => {
     });
 });
 
+
 // @desc    Get single query
 // @route   GET /api/v1/queries/:id
 // @access  Private (Admin/Manager)
@@ -201,6 +240,7 @@ const getQuery = asyncHandler(async (req, res) => {
         data: query
     });
 });
+
 
 // @desc    Update query status/assignment
 // @route   PATCH /api/v1/queries/:id
@@ -248,6 +288,8 @@ const updateQuery = asyncHandler(async (req, res) => {
     });
 });
 
+
+
 // @desc    Delete query
 // @route   DELETE /api/v1/queries/:id
 // @access  Private (Admin/Superadmin)
@@ -280,6 +322,8 @@ const deleteQuery = asyncHandler(async (req, res) => {
         message: "Inquiry deleted successfully"
     });
 });
+
+
 
 // @desc    Bulk update queries
 // @route   POST /api/v1/queries/bulk-update
@@ -324,6 +368,7 @@ const bulkUpdateQueries = asyncHandler(async (req, res) => {
         modifiedCount: result.modifiedCount
     });
 });
+
 
 // @desc    Assign lead to executive
 // @route   POST /api/v1/queries/:id/assign
@@ -402,6 +447,53 @@ const getQueryStats = asyncHandler(async (req, res) => {
     });
 });
 
+// @desc    Export queries to CSV
+// @route   GET /api/v1/queries/export
+// @access  Private (Admin/Manager)
+const exportQueries = asyncHandler(async (req, res) => {
+    const { status, assignedTo, stage, source } = req.query;
+
+    let filter = {};
+
+    // If authenticated user is manager, only show queries for their assigned verticals
+    if (req.user && req.user.role === 'manager' && req.user.assignedVerticals && req.user.assignedVerticals.length > 0) {
+        filter.verticalInterest = { $in: req.user.assignedVerticals };
+    }
+
+    if (status) filter.status = status;
+    if (assignedTo) filter.assignedExecutive = assignedTo;
+    if (stage) filter.stage = stage;
+    if (source) filter.source = source;
+
+    const queries = await Query.find(filter)
+        .populate("assignedExecutive", "firstName lastName email")
+        .sort("-createdAt");
+
+    const csvHeader = "Client Name,Email,Phone,Property Interest,Vertical Interest,Message,Status,Stage,Source,Assigned Executive,Value,Created At\n";
+    const csvRows = queries.map(q => {
+        return [
+            `"${q.clientName}"`,
+            `"${q.email}"`,
+            `"${q.phone}"`,
+            `"${q.propertyInterest || ''}"`,
+            `"${q.verticalInterest || ''}"`,
+            `"${(q.message || '').replace(/"/g, '""')}"`,
+            `"${q.status}"`,
+            `"${q.stage}"`,
+            `"${q.source}"`,
+            `"${q.assignedExecutive ? `${q.assignedExecutive.firstName} ${q.assignedExecutive.lastName}` : ''}"`,
+            `"${q.value || ''}"`,
+            q.createdAt.toISOString()
+        ].join(",");
+    });
+
+    const csvContent = csvHeader + csvRows.join("\n");
+
+    res.setHeader("Content-Type", "text/csv");
+    res.setHeader("Content-Disposition", `attachment; filename=queries-${Date.now()}.csv`);
+    res.send(csvContent);
+});
+
 module.exports = {
     submitQuery,
     getQueries,
@@ -410,5 +502,6 @@ module.exports = {
     deleteQuery,
     bulkUpdateQueries,
     assignLead,
-    getQueryStats
+    getQueryStats,
+    exportQueries
 };

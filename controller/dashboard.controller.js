@@ -3,13 +3,22 @@ const Query = require("../model/Query.model");
 const User = require("../model/User.model");
 const Project = require("../model/Project.model");
 const ActivityLog = require("../model/ActivityLog.model");
+const BrochureRequest = require("../model/BrochureRequest.model");
 
 // @desc    Get dashboard statistics
 // @route   GET /api/v1/dashboard/stats
 // @access  Private (Admin/Manager/Superadmin)
 exports.getDashboardStats = asyncHandler(async (req, res) => {
-    // Get lead statistics
-    const leadStats = await Query.aggregate([
+    const now = new Date();
+    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const endOfLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
+
+    // Get current month lead statistics
+    const currentLeadStats = await Query.aggregate([
+        {
+            $match: { createdAt: { $gte: startOfMonth } }
+        },
         {
             $group: {
                 _id: null,
@@ -18,6 +27,19 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
                 inProgressLeads: { $sum: { $cond: [{ $eq: ["$status", "In Progress"] }, 1, 0] } },
                 closedLeads: { $sum: { $cond: [{ $eq: ["$stage", "Closed"] }, 1, 0] } },
                 lostLeads: { $sum: { $cond: [{ $eq: ["$stage", "Lost"] }, 1, 0] } }
+            }
+        }
+    ]);
+
+    // Get last month lead statistics for comparison
+    const lastMonthLeadStats = await Query.aggregate([
+        {
+            $match: { createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth } }
+        },
+        {
+            $group: {
+                _id: null,
+                totalLeads: { $sum: 1 }
             }
         }
     ]);
@@ -31,6 +53,19 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
                 activeProjects: { $sum: { $cond: [{ $eq: ["$status", "Ongoing"] }, 1, 0] } },
                 upcomingProjects: { $sum: { $cond: [{ $eq: ["$status", "Upcoming"] }, 1, 0] } },
                 completedProjects: { $sum: { $cond: [{ $eq: ["$status", "Completed"] }, 1, 0] } }
+            }
+        }
+    ]);
+
+    // Get last month project statistics for comparison
+    const lastMonthProjectStats = await Project.aggregate([
+        {
+            $match: { createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth } }
+        },
+        {
+            $group: {
+                _id: null,
+                activeProjects: { $sum: { $cond: [{ $eq: ["$status", "Ongoing"] }, 1, 0] } }
             }
         }
     ]);
@@ -49,10 +84,58 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
         }
     ]);
 
+    // Get current month brochure statistics
+    const currentBrochureStats = await BrochureRequest.aggregate([
+        {
+            $match: { createdAt: { $gte: startOfMonth } }
+        },
+        {
+            $group: {
+                _id: null,
+                totalBrochureRequests: { $sum: 1 },
+                downloadedBrochures: { $sum: { $cond: ["$downloaded", 1, 0] } },
+                pendingContact: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+                convertedBrochures: { $sum: { $cond: [{ $eq: ["$status", "converted"] }, 1, 0] } }
+            }
+        }
+    ]);
+
+    // Get last month brochure statistics for comparison
+    const lastMonthBrochureStats = await BrochureRequest.aggregate([
+        {
+            $match: { createdAt: { $gte: startOfLastMonth, $lte: endOfLastMonth } }
+        },
+        {
+            $group: {
+                _id: null,
+                downloadedBrochures: { $sum: { $cond: ["$downloaded", 1, 0] } }
+            }
+        }
+    ]);
+
     // Calculate conversion rate
-    const totalLeads = leadStats[0]?.totalLeads || 0;
-    const closedLeads = leadStats[0]?.closedLeads || 0;
+    const totalLeads = currentLeadStats[0]?.totalLeads || 0;
+    const closedLeads = currentLeadStats[0]?.closedLeads || 0;
     const conversionRate = totalLeads > 0 ? ((closedLeads / totalLeads) * 100).toFixed(1) : 0;
+
+    // Calculate percentage changes
+    const currentTotalLeads = currentLeadStats[0]?.totalLeads || 0;
+    const lastMonthTotalLeads = lastMonthLeadStats[0]?.totalLeads || 0;
+    const leadsChange = lastMonthTotalLeads > 0 
+        ? ((currentTotalLeads - lastMonthTotalLeads) / lastMonthTotalLeads * 100).toFixed(1)
+        : 0;
+
+    const currentActiveProjects = projectStats[0]?.activeProjects || 0;
+    const lastMonthActiveProjects = lastMonthProjectStats[0]?.activeProjects || 0;
+    const projectsChange = lastMonthActiveProjects > 0 
+        ? ((currentActiveProjects - lastMonthActiveProjects) / lastMonthActiveProjects * 100).toFixed(1)
+        : 0;
+
+    const currentDownloadedBrochures = currentBrochureStats[0]?.downloadedBrochures || 0;
+    const lastMonthDownloadedBrochures = lastMonthBrochureStats[0]?.downloadedBrochures || 0;
+    const brochuresChange = lastMonthDownloadedBrochures > 0 
+        ? ((currentDownloadedBrochures - lastMonthDownloadedBrochures) / lastMonthDownloadedBrochures * 100).toFixed(1)
+        : 0;
 
     // Calculate total revenue (sum of confirmed lead values)
     const confirmedLeads = await Query.find({ status: "Confirmed", value: { $exists: true, $ne: null } });
@@ -86,18 +169,29 @@ exports.getDashboardStats = asyncHandler(async (req, res) => {
     res.status(200).json({
         success: true,
         data: {
-            totalLeads: leadStats[0]?.totalLeads || 0,
-            newLeads: leadStats[0]?.newLeads || 0,
-            inProgressLeads: leadStats[0]?.inProgressLeads || 0,
-            closedLeads: leadStats[0]?.closedLeads || 0,
-            lostLeads: leadStats[0]?.lostLeads || 0,
+            totalLeads: currentLeadStats[0]?.totalLeads || 0,
+            leadsChange: leadsChange >= 0 ? `+${leadsChange}%` : `${leadsChange}%`,
+            leadsTrend: leadsChange >= 0 ? 'up' : 'down',
+            newLeads: currentLeadStats[0]?.newLeads || 0,
+            inProgressLeads: currentLeadStats[0]?.inProgressLeads || 0,
+            closedLeads: currentLeadStats[0]?.closedLeads || 0,
+            lostLeads: currentLeadStats[0]?.lostLeads || 0,
             totalProjects: projectStats[0]?.totalProjects || 0,
             activeProjects: projectStats[0]?.activeProjects || 0,
+            projectsChange: projectsChange >= 0 ? `+${projectsChange}%` : `${projectsChange}%`,
+            projectsTrend: projectsChange >= 0 ? 'up' : 'down',
             totalRevenue: formatRevenue(totalRevenue),
             revenueGrowth: "+12.5%", // This would be calculated from historical data
             conversionRate: `${conversionRate}%`,
             totalUsers: userStats[0]?.totalUsers || 0,
-            activeUsers: userStats[0]?.activeUsers || 0
+            activeUsers: userStats[0]?.activeUsers || 0,
+            totalBrochureRequests: currentBrochureStats[0]?.totalBrochureRequests || 0,
+            downloadedBrochures: currentBrochureStats[0]?.downloadedBrochures || 0,
+            brochuresChange: brochuresChange >= 0 ? `+${brochuresChange}%` : `${brochuresChange}%`,
+            brochuresTrend: brochuresChange >= 0 ? 'up' : 'down',
+            brochureConversionRate: currentBrochureStats[0]?.totalBrochureRequests > 0 
+                ? ((currentBrochureStats[0]?.convertedBrochures / currentBrochureStats[0]?.totalBrochureRequests) * 100).toFixed(1) + '%'
+                : '0%'
         }
     });
 });

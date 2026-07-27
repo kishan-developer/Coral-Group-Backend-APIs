@@ -70,6 +70,16 @@ const userSchema = new mongoose.Schema(
         refreshToken: {
             type: String,
         },
+        isEmailVerified: {
+            type: Boolean,
+            default: false,
+        },
+        otp: {
+            type: String,
+        },
+        otpExpires: {
+            type: Date,
+        },
         // Sales team specific fields
         targets: {
             monthly: { type: Number, default: 0 },

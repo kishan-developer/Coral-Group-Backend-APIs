@@ -330,3 +330,129 @@ exports.updateUserTargets = asyncHandler(async (req, res) => {
         }
     });
 });
+
+// @desc    Get user settings
+// @route   GET /api/v1/users/settings
+// @access  Private
+exports.getUserSettings = asyncHandler(async (req, res) => {
+    const user = await User.findById(req.user._id)
+        .select("-password -refreshToken -forgotPasswordToken");
+
+    if (!user) {
+        return res.status(404).json({
+            success: false,
+            message: "User not found"
+        });
+    }
+
+    const settings = {
+        profile: {
+            firstName: user.firstName,
+            lastName: user.lastName,
+            email: user.email,
+            phone: user.phone,
+            avatar: user.avatar
+        },
+        notifications: user.notifications || {
+            email: true,
+            push: true,
+            sms: false,
+            leadUpdates: true,
+            systemAlerts: true
+        },
+        security: user.security || {
+            twoFactorEnabled: false,
+            loginAlerts: true,
+            sessionTimeout: 30
+        },
+        appearance: user.appearance || {
+            theme: 'dark',
+            language: 'en',
+            timezone: 'Asia/Kolkata'
+        }
+    };
+
+    res.status(200).json({
+        success: true,
+        data: settings
+    });
+});
+
+// @desc    Update user settings
+// @route   PUT /api/v1/users/settings
+// @access  Private
+exports.updateUserSettings = asyncHandler(async (req, res) => {
+    const { profile, notifications, security, appearance } = req.body;
+
+    let user = await User.findById(req.user._id);
+    if (!user) {
+        return res.status(404).json({
+            success: false,
+            message: "User not found"
+        });
+    }
+
+    // Update profile
+    if (profile) {
+        user.firstName = profile.firstName || user.firstName;
+        user.lastName = profile.lastName || user.lastName;
+        user.email = profile.email || user.email;
+        user.phone = profile.phone || user.phone;
+        user.avatar = profile.avatar || user.avatar;
+    }
+
+    // Update notifications
+    if (notifications) {
+        user.notifications = {
+            ...user.notifications,
+            ...notifications
+        };
+    }
+
+    // Update security
+    if (security) {
+        user.security = {
+            ...user.security,
+            ...security
+        };
+    }
+
+    // Update appearance
+    if (appearance) {
+        user.appearance = {
+            ...user.appearance,
+            ...appearance
+        };
+    }
+
+    await user.save();
+
+    // Log activity
+    await logActivity(
+        req.user._id,
+        `${req.user.firstName} ${req.user.lastName}`,
+        "update",
+        "User",
+        user._id,
+        `Updated user settings`,
+        req.ip,
+        req.get("user-agent")
+    );
+
+    res.status(200).json({
+        success: true,
+        message: "Settings updated successfully",
+        data: {
+            profile: {
+                firstName: user.firstName,
+                lastName: user.lastName,
+                email: user.email,
+                phone: user.phone,
+                avatar: user.avatar
+            },
+            notifications: user.notifications,
+            security: user.security,
+            appearance: user.appearance
+        }
+    });
+});

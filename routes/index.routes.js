@@ -9,6 +9,9 @@ const userRoutes = require("./user.routes");
 const dashboardRoutes = require("./dashboard.routes");
 const brochureRoutes = require("./brochure.routes");
 const careersRoutes = require("./careers.routes");
+const analyticsRoutes = require("./analytics.routes");
+const notificationRoutes = require("./notification.routes");
+const blogPostRoutes = require("./blogPost.routes");
 
 const router = express.Router();
 
@@ -30,5 +33,8 @@ router.use("/users", userRoutes);
 router.use("/dashboard", dashboardRoutes);
 router.use("/brochure", brochureRoutes);
 router.use("/careers", careersRoutes);
+router.use("/analytics", analyticsRoutes);
+router.use("/notifications", notificationRoutes);
+router.use("/blog-posts", blogPostRoutes);
 
 module.exports = router;

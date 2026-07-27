@@ -3,6 +3,9 @@ const nodemailer = require("nodemailer");
 const fs = require("fs");
 const path = require("path");
 const BrochureRequest = require("../model/BrochureRequest.model");
+const ActivityLog = require("../model/ActivityLog.model");
+const Notification = require("../model/Notification.model");
+const User = require("../model/User.model");
 
 // Email configuration
 const createTransporter = () => {
@@ -19,6 +22,9 @@ const createTransporter = () => {
     },
   });
 };
+
+
+
 
 const SITE_URL = process.env.SITE_URL || "http://localhost:3000";
 const API_BASE_URL = process.env.API_BASE_URL || "http://localhost:2000";
@@ -304,6 +310,25 @@ exports.submitBrochureRequest = asyncHandler(async (req, res) => {
     brochureTitle,
   });
 
+  // Create notification for admins and managers
+  try {
+    const adminsAndManagers = await User.find({ role: { $in: ['admin', 'manager', 'super_admin'] } });
+    const notificationPromises = adminsAndManagers.map(user => {
+      return createNotification(
+        user._id,
+        'New Brochure Download',
+        `${name} has downloaded the ${brochureTitle} brochure`,
+        'brochure',
+        `/admin/brochure`,
+        brochureRequest._id,
+        'BrochureRequest'
+      );
+    });
+    await Promise.all(notificationPromises);
+  } catch (error) {
+    console.error("Error creating notifications:", error);
+  }
+
   // Respond to client immediately after DB save
   res.status(200).json({
     success: true,
@@ -402,4 +427,245 @@ exports.submitBrochureRequest = asyncHandler(async (req, res) => {
   }).catch((emailError) => {
     console.error("Email sending failed:", emailError.message);
   });
+});
+
+// Helper function to log activity
+const logActivity = async (userId, userName, action, entity, entityId, description, ipAddress, userAgent) => {
+  try {
+    await ActivityLog.create({
+      userId,
+      userName,
+      action,
+      entity,
+      entityId,
+      description,
+      ipAddress,
+      userAgent
+    });
+  } catch (error) {
+    console.error("Error logging activity:", error);
+  }
+};
+
+// Helper function to create notification
+const createNotification = async (userId, title, message, type, link, entityId, entityType) => {
+  try {
+    await Notification.create({
+      userId,
+      title,
+      message,
+      type: type || 'info',
+      link,
+      entityId,
+      entityType
+    });
+  } catch (error) {
+    console.error("Error creating notification:", error);
+  }
+};
+
+// @desc    Get all brochure requests
+// @route   GET /api/v1/brochure
+// @access  Private (Admin/Manager)
+exports.getBrochureRequests = asyncHandler(async (req, res) => {
+  const { status, brochureType, page = 1, limit = 10 } = req.query;
+
+  let filter = {};
+
+  if (status) filter.status = status;
+  if (brochureType) filter.brochureType = brochureType;
+
+  const skip = (page - 1) * limit;
+
+  const requests = await BrochureRequest.find(filter)
+    .sort("-createdAt")
+    .skip(skip)
+    .limit(parseInt(limit));
+
+  const total = await BrochureRequest.countDocuments(filter);
+
+  res.status(200).json({
+    success: true,
+    count: requests.length,
+    total,
+    page: parseInt(page),
+    limit: parseInt(limit),
+    data: requests
+  });
+});
+
+// @desc    Get single brochure request
+// @route   GET /api/v1/brochure/:id
+// @access  Private (Admin/Manager)
+exports.getBrochureRequest = asyncHandler(async (req, res) => {
+  const request = await BrochureRequest.findById(req.params.id);
+
+  if (!request) {
+    return res.status(404).json({
+      success: false,
+      message: "Brochure request not found"
+    });
+  }
+
+  res.status(200).json({
+    success: true,
+    data: request
+  });
+});
+
+// @desc    Update brochure request status
+// @route   PATCH /api/v1/brochure/:id
+// @access  Private (Admin/Manager)
+exports.updateBrochureRequest = asyncHandler(async (req, res) => {
+  const { status, notes, downloaded } = req.body;
+  let request = await BrochureRequest.findById(req.params.id);
+
+  if (!request) {
+    return res.status(404).json({
+      success: false,
+      message: "Brochure request not found"
+    });
+  }
+
+  if (status) request.status = status;
+  if (notes) request.notes = notes;
+  if (downloaded !== undefined) {
+    request.downloaded = downloaded;
+    request.downloadedAt = downloaded ? new Date() : null;
+  }
+
+  await request.save();
+
+  // Log activity
+  await logActivity(
+    req.user._id,
+    `${req.user.firstName} ${req.user.lastName}`,
+    "update",
+    "BrochureRequest",
+    request._id,
+    `Updated brochure request for ${request.name}`,
+    req.ip,
+    req.get("user-agent")
+  );
+
+  res.status(200).json({
+    success: true,
+    data: request
+  });
+});
+
+// @desc    Delete brochure request
+// @route   DELETE /api/v1/brochure/:id
+// @access  Private (Admin/Superadmin)
+exports.deleteBrochureRequest = asyncHandler(async (req, res) => {
+  const request = await BrochureRequest.findById(req.params.id);
+
+  if (!request) {
+    return res.status(404).json({
+      success: false,
+      message: "Brochure request not found"
+    });
+  }
+
+  await request.deleteOne();
+
+  // Log activity
+  await logActivity(
+    req.user._id,
+    `${req.user.firstName} ${req.user.lastName}`,
+    "delete",
+    "BrochureRequest",
+    request._id,
+    `Deleted brochure request for ${request.name}`,
+    req.ip,
+    req.get("user-agent")
+  );
+
+  res.status(200).json({
+    success: true,
+    message: "Brochure request deleted successfully"
+  });
+});
+
+// @desc    Get brochure statistics
+// @route   GET /api/v1/brochure/stats
+// @access  Private (Admin/Manager)
+exports.getBrochureStats = asyncHandler(async (req, res) => {
+  const stats = await BrochureRequest.aggregate([
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        pending: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+        contacted: { $sum: { $cond: [{ $eq: ["$status", "contacted"] }, 1, 0] } },
+        converted: { $sum: { $cond: [{ $eq: ["$status", "converted"] }, 1, 0] } },
+        closed: { $sum: { $cond: [{ $eq: ["$status", "closed"] }, 1, 0] } },
+        downloaded: { $sum: { $cond: [{ $eq: ["$downloaded", true] }, 1, 0] } }
+      }
+    }
+  ]);
+
+  const byBrochureType = await BrochureRequest.aggregate([
+    {
+      $group: {
+        _id: "$brochureType",
+        count: { $sum: 1 }
+      }
+    }
+  ]);
+
+  const byProjectType = await BrochureRequest.aggregate([
+    {
+      $group: {
+        _id: "$projectType",
+        count: { $sum: 1 }
+      }
+    }
+  ]);
+
+  res.status(200).json({
+    success: true,
+    data: {
+      overview: stats[0] || {},
+      byBrochureType,
+      byProjectType
+    }
+  });
+});
+
+// @desc    Export brochure requests to CSV
+// @route   GET /api/v1/brochure/export
+// @access  Private (Admin/Manager)
+exports.exportBrochureRequests = asyncHandler(async (req, res) => {
+  const { status, brochureType } = req.query;
+
+  let filter = {};
+  if (status) filter.status = status;
+  if (brochureType) filter.brochureType = brochureType;
+
+  const requests = await BrochureRequest.find(filter).sort("-createdAt");
+
+  const csvHeader = "Name,Email,Phone,Address,Project Type,Brochure Type,Brochure Title,Status,Downloaded,Downloaded At,Notes,Created At\n";
+  const csvRows = requests.map(req => {
+    return [
+      `"${req.name}"`,
+      `"${req.email}"`,
+      `"${req.phone}"`,
+      `"${req.address}"`,
+      `"${req.projectType}"`,
+      `"${req.brochureType}"`,
+      `"${req.brochureTitle}"`,
+      `"${req.status}"`,
+      req.downloaded ? "Yes" : "No",
+      req.downloadedAt ? req.downloadedAt.toISOString() : "",
+      `"${req.notes || ''}"`,
+      req.createdAt.toISOString()
+    ].join(",");
+  });
+
+  const csvContent = csvHeader + csvRows.join("\n");
+
+  res.setHeader("Content-Type", "text/csv");
+  res.setHeader("Content-Disposition", `attachment; filename=brochure-requests-${Date.now()}.csv`);
+  res.send(csvContent);
 });
