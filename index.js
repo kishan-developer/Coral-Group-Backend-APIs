@@ -26,6 +26,7 @@ const allowedOrigins = [
   "http://localhost:3001",
   "https://coral-group.cloud",
   "https://coral-group.in",
+  "https://coral-group.co.in",
 ];
 
 app.use(
@@ -70,7 +71,6 @@ app.use(
 
 // Serve static files (must be before custom response and API routes)
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
-app.use("/brochure", express.static(path.join(__dirname, "BROCHURE")));
 app.use("/logo", express.static(path.join(__dirname, "logo")));
 app.use("/image", express.static(path.join(__dirname, "image")));
 
@@ -79,6 +79,9 @@ app.use("/api/v1", sendCustomResponse);
 
 // API routes
 app.use("/api/v1", router);
+
+// Serve brochure static files after API routes to avoid conflict with /api/v1/brochure
+app.use("/brochure", express.static(path.join(__dirname, "BROCHURE")));
 
 // Default route
 app.get("/", (req, res) => {
