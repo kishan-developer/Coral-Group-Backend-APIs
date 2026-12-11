@@ -4,12 +4,12 @@ WORKDIR /app
 
 COPY package*.json ./
 
-RUN npm install
+RUN npm ci --omit=dev
 
 COPY . .
 
 EXPOSE 2000
+ENV NODE_ENV=production
 ENV PORT=2000
-ENV CHOKIDAR_USEPOLLING=true
 
-CMD ["npm", "run", "dev"]
+CMD ["npm", "start"]

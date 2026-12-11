@@ -29,10 +29,13 @@ exports.globalErrorHandler = (err, req, res, next) => {
         });
     }
 
-    // Default to 500 Server Error
-    res.status(err.statusCode || 500).json({
+    // Default error response (avoid leaking internal error objects in production)
+    const response = {
         success: false,
         message: err.message || "Server Error",
-        err,
-    });
+    };
+    if (process.env.NODE_ENV !== "production") {
+        response.err = err;
+    }
+    res.status(err.statusCode || 500).json(response);
 };

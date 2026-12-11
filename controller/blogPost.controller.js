@@ -309,8 +309,20 @@ exports.deleteBlogPost = async (req, res) => {
   }
 };
 
+const safeUnlink = (filePath) => {
+  if (filePath && fs.existsSync(filePath)) {
+    try {
+      fs.unlinkSync(filePath);
+    } catch (_) {
+      // Ignore cleanup errors
+    }
+  }
+};
+
 // Upload image
 exports.uploadImage = async (req, res) => {
+  let tempFilePath = null;
+  let imageToUpload = null;
   try {
     if (!req.files || !req.files.image) {
       return res.status(400).json({
@@ -319,8 +331,17 @@ exports.uploadImage = async (req, res) => {
       });
     }
 
+    if (Array.isArray(req.files.image)) {
+      req.files.image.forEach((f) => safeUnlink(f?.tempFilePath));
+      return res.status(400).json({
+        success: false,
+        message: 'Only a single image file is allowed'
+      });
+    }
+
     const image = req.files.image;
-    
+    tempFilePath = image.tempFilePath;
+
     // Validate file type
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
     if (!allowedTypes.includes(image.mimetype)) {
@@ -331,17 +352,12 @@ exports.uploadImage = async (req, res) => {
     }
 
     // Compress image if it's too large (max 10MB, compress if over 2MB)
-    const imageToUpload = await compressImage(image.tempFilePath, 2 * 1024 * 1024);
-    
+    imageToUpload = await compressImage(image.tempFilePath, 2 * 1024 * 1024);
+
     // Validate file size after compression (max 10MB)
     const maxSize = 10 * 1024 * 1024;
     const finalStats = fs.statSync(imageToUpload);
     if (finalStats.size > maxSize) {
-      console.log('File size too large even after compression:', finalStats.size);
-      // Clean up compressed file if it exists
-      if (imageToUpload !== image.tempFilePath) {
-        fs.unlinkSync(imageToUpload);
-      }
       return res.status(400).json({
         success: false,
         message: 'File size too large even after compression. Maximum size is 10MB'
@@ -359,12 +375,6 @@ exports.uploadImage = async (req, res) => {
       ]
     });
 
-    // Clean up temp files
-    fs.unlinkSync(image.tempFilePath);
-    if (imageToUpload !== image.tempFilePath) {
-      fs.unlinkSync(imageToUpload);
-    }
-
     res.status(200).json({
       success: true,
       message: 'Image uploaded successfully',
@@ -375,34 +385,42 @@ exports.uploadImage = async (req, res) => {
     console.error('Error uploading image:', error);
     res.status(500).json({
       success: false,
-      message: 'Error uploading image',
-      error: error.message
+      message: 'Error uploading image'
     });
+  } finally {
+    safeUnlink(tempFilePath);
+    if (imageToUpload && imageToUpload !== tempFilePath) {
+      safeUnlink(imageToUpload);
+    }
   }
 };
 
 // Upload content block image
 exports.uploadContentImage = async (req, res) => {
+  let tempFilePath = null;
+  let imageToUpload = null;
   try {
-    console.log('Upload content image request received');
-    console.log('req.files:', req.files);
-    console.log('req.body:', req.body);
-    
     if (!req.files || !req.files.image) {
-      console.log('No image file provided');
       return res.status(400).json({
         success: false,
         message: 'No image file provided'
       });
     }
 
+    if (Array.isArray(req.files.image)) {
+      req.files.image.forEach((f) => safeUnlink(f?.tempFilePath));
+      return res.status(400).json({
+        success: false,
+        message: 'Only a single image file is allowed'
+      });
+    }
+
     const image = req.files.image;
-    console.log('Image details:', { name: image.name, size: image.size, mimetype: image.mimetype });
-    
+    tempFilePath = image.tempFilePath;
+
     // Validate file type
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'image/webp'];
     if (!allowedTypes.includes(image.mimetype)) {
-      console.log('Invalid file type:', image.mimetype);
       return res.status(400).json({
         success: false,
         message: 'Invalid file type. Only JPEG, PNG, GIF, and WebP are allowed'
@@ -410,17 +428,12 @@ exports.uploadContentImage = async (req, res) => {
     }
 
     // Compress image if it's too large (max 10MB, compress if over 2MB)
-    const imageToUpload = await compressImage(image.tempFilePath, 2 * 1024 * 1024);
-    
+    imageToUpload = await compressImage(image.tempFilePath, 2 * 1024 * 1024);
+
     // Validate file size after compression (max 10MB)
     const maxSize = 10 * 1024 * 1024;
     const finalStats = fs.statSync(imageToUpload);
     if (finalStats.size > maxSize) {
-      console.log('File size too large even after compression:', finalStats.size);
-      // Clean up compressed file if it exists
-      if (imageToUpload !== image.tempFilePath) {
-        fs.unlinkSync(imageToUpload);
-      }
       return res.status(400).json({
         success: false,
         message: 'File size too large even after compression. Maximum size is 10MB'
@@ -440,12 +453,6 @@ exports.uploadContentImage = async (req, res) => {
       ]
     });
 
-    // Clean up temp files
-    fs.unlinkSync(image.tempFilePath);
-    if (imageToUpload !== image.tempFilePath) {
-      fs.unlinkSync(imageToUpload);
-    }
-
     res.status(200).json({
       success: true,
       message: 'Content image uploaded successfully',
@@ -455,9 +462,13 @@ exports.uploadContentImage = async (req, res) => {
     console.error('Error uploading content image:', error);
     res.status(500).json({
       success: false,
-      message: 'Error uploading content image',
-      error: error.message
+      message: 'Error uploading content image'
     });
+  } finally {
+    safeUnlink(tempFilePath);
+    if (imageToUpload && imageToUpload !== tempFilePath) {
+      safeUnlink(imageToUpload);
+    }
   }
 };
 

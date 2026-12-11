@@ -18,6 +18,14 @@ const router = express.Router();
 // All routes require authentication
 router.use(protect);
 
+// @route   GET /api/v1/users/settings
+// @access  Private
+router.get("/settings", getUserSettings);
+
+// @route   PUT /api/v1/users/settings
+// @access  Private
+router.put("/settings", updateUserSettings);
+
 // @route   GET /api/v1/users
 // @access  Private (Admin/Superadmin)
 router.get("/", authorize("admin", "super_admin"), getUsers);
@@ -49,13 +57,5 @@ router.post("/invite", authorize("admin", "super_admin"), inviteUser);
 // @route   PUT /api/v1/users/:id/targets
 // @access  Private (Admin/Manager)
 router.put("/:id/targets", authorize("admin", "manager"), updateUserTargets);
-
-// @route   GET /api/v1/users/settings
-// @access  Private
-router.get("/settings", getUserSettings);
-
-// @route   PUT /api/v1/users/settings
-// @access  Private
-router.put("/settings", updateUserSettings);
 
 module.exports = router;

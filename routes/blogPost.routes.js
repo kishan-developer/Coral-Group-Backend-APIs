@@ -11,21 +11,22 @@ const {
   uploadContentImage,
   getPublishedPosts
 } = require('../controller/blogPost.controller');
-const { protect } = require('../middleware/auth.middleware');
+const { protect, authorize } = require('../middleware/auth.middleware');
 
 // Public routes
 router.get('/public', getPublishedPosts);
 router.get('/public/:slug', getBlogPostBySlug);
 
-// Admin routes (protected)
-router.get('/', protect, getAllBlogPosts);
-router.get('/:id', protect, getBlogPostById);
-router.post('/', protect, createBlogPost);
-router.put('/:id', protect, updateBlogPost);
-router.delete('/:id', protect, deleteBlogPost);
+// Admin routes (protected + role-authorized)
+const adminRoles = authorize('admin', 'manager', 'super_admin');
+router.get('/', protect, adminRoles, getAllBlogPosts);
+router.get('/:id', protect, adminRoles, getBlogPostById);
+router.post('/', protect, adminRoles, createBlogPost);
+router.put('/:id', protect, adminRoles, updateBlogPost);
+router.delete('/:id', protect, adminRoles, deleteBlogPost);
 
-// Image upload (protected)
-router.post('/upload', protect, uploadImage);
-router.post('/upload-content', protect, uploadContentImage);
+// Image upload (protected + role-authorized)
+router.post('/upload', protect, adminRoles, uploadImage);
+router.post('/upload-content', protect, adminRoles, uploadContentImage);
 
 module.exports = router;

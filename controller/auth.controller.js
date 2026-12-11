@@ -6,9 +6,9 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 require("dotenv").config();
 
-// Generate OTP
+// Generate OTP (cryptographically secure)
 const generateOTP = () => {
-    return Math.floor(100000 + Math.random() * 900000).toString();
+    return crypto.randomInt(100000, 1000000).toString();
 };
 
 // Send OTP Email
@@ -74,7 +74,7 @@ const createNotification = async (userId, title, message, type, link, entityId, 
 // @route   POST /api/v1/auth/register
 // @access  Public
 exports.registerUser = asyncHandler(async (req, res) => {
-    const { firstName, lastName, email, phone, password, role, designation, department } = req.body;
+    const { firstName, lastName, email, phone, password, designation, department } = req.body;
 
     const userExists = await User.findOne({ email });
     if (userExists) {
@@ -87,7 +87,7 @@ exports.registerUser = asyncHandler(async (req, res) => {
         email,
         phone,
         password,
-        role: role || "user",
+        role: "user",
         designation,
         department,
         isEmailVerified: false

@@ -1,11 +1,11 @@
 require('dotenv').config();
 const cloudinary = require('cloudinary').v2;
 
-// Direct config for testing
+// Load Cloudinary credentials from environment variables
 cloudinary.config({
-  cloud_name: 'drmpv5vne',
-  api_key: '813952346151633',
-  api_secret: 'KZ8LdYhFZrK0zCT7wG4loF3ijL4',
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
 });
 
 async function testCloudinaryConnection() {
