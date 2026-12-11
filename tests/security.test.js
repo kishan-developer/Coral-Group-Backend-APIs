@@ -49,6 +49,30 @@ describe("Health & Routing", () => {
     const res = await fetch(`${baseUrl}/api/v1/does-not-exist`);
     assert.equal(res.status, 404);
   });
+
+  it("Unknown non-/api/v1 route returns clean 404 JSON instead of res.error crash", async () => {
+    const res = await fetch(`${baseUrl}/brochure/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 404);
+    const body = await res.json();
+    assert.equal(body.success, false);
+    assert.match(body.message, /Route not found/i);
+  });
+
+  it("POST /api/v1/brochure/request reaches controller and validates fields", async () => {
+    const res = await fetch(`${baseUrl}/api/v1/brochure/request`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(res.status, 400);
+    const body = await res.json();
+    assert.equal(body.success, false);
+    assert.match(body.message, /required fields/i);
+  });
 });
 
 describe("CORS Policy", () => {

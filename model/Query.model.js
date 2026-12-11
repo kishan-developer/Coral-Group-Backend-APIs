@@ -36,7 +36,17 @@ const querySchema = new mongoose.Schema(
         },
         source: {
             type: String,
-            enum: ["Website", "Referral", "Advertisement", "Social Media", "Walk-in", "Home Page"],
+            enum: [
+                "Website",
+                "Referral",
+                "Advertisement",
+                "Social Media",
+                "Walk-in",
+                "Home Page",
+                "Home Contact Section",
+                "Featured Projects",
+                "Project Page",
+            ],
             default: "Website",
         },
         stage: {

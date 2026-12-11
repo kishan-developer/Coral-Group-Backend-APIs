@@ -126,8 +126,8 @@ app.use("/image", express.static(path.join(__dirname, "image")));
 // Rate limiting on auth endpoints
 app.use("/api/v1/auth", limiter);
 
-// Custom response handler (only for API routes)
-app.use("/api/v1", sendCustomResponse);
+// Custom response handler (available across all routes including 404 handler)
+app.use(sendCustomResponse);
 
 // API routes
 app.use("/api/v1", router);
